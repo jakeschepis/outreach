@@ -64,6 +64,23 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
+// NEXT_PUBLIC_SITE_URL is required to build per-contact unsubscribe URLs in
+// processDueEmails. Without it, every outreach send crashes downstream when
+// `new URL(...)` is called against the literal string "undefined/unsubscribe",
+// the campaign appears to run but delivers zero emails. Fail fast at boot.
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+if (!siteUrl) {
+  console.error("[worker] NEXT_PUBLIC_SITE_URL is not set — exiting");
+  process.exit(1);
+}
+try {
+  // Validate it's a real absolute URL so the later `new URL(path, siteUrl)` works.
+  new URL(siteUrl);
+} catch {
+  console.error(`[worker] NEXT_PUBLIC_SITE_URL is not a valid URL: ${siteUrl} — exiting`);
+  process.exit(1);
+}
+
 const boss = new PgBoss({
   connectionString: databaseUrl,
   schedule: true,
@@ -258,7 +275,7 @@ async function handleOutreachProcess(): Promise<void> {
   try {
     const result = await processDueEmails(getResend(), {
       batchSize: OUTREACH_BATCH_SIZE,
-      unsubscribeBaseUrl: `${process.env.NEXT_PUBLIC_SITE_URL}/unsubscribe`,
+      unsubscribeBaseUrl: `${siteUrl}/unsubscribe`,
     });
     console.log(
       `[worker] outreach-process tick — sent: ${result.sent}, failed: ${result.failed}, skipped: ${result.skipped}`,

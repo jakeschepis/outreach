@@ -175,15 +175,33 @@ export async function POST(
     const textBody = buildQuotedReplyText(replyBody, inboundSource);
     const htmlBody = buildQuotedReplyHtml(replyBody, inboundSource);
 
-    const sendResult = await resend.emails.send({
-      from: `${sender.name} <${sender.email}>`,
-      to: reply.fromEmail,
-      subject,
-      text: textBody,
-      html: htmlBody,
-      replyTo,
-      ...(Object.keys(headers).length > 0 ? { headers } : {}),
-    });
+    // Wrap the Resend call so *thrown* errors (network timeout, DNS, 5xx)
+    // also roll back the idempotency lock. Without this, a thrown exception
+    // jumps to the outer catch with replySentAt still claimed — the reply is
+    // permanently stuck "sent" but no email was actually delivered, and the
+    // user can never retry (subsequent attempts return 409).
+    let sendResult: Awaited<ReturnType<typeof resend.emails.send>>;
+    try {
+      sendResult = await resend.emails.send({
+        from: `${sender.name} <${sender.email}>`,
+        to: reply.fromEmail,
+        subject,
+        text: textBody,
+        html: htmlBody,
+        replyTo,
+        ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      });
+    } catch (sendErr) {
+      logger.error("Resend threw sending admin reply:", sendErr);
+      await db
+        .update(outreachReplies)
+        .set({ replySentAt: null })
+        .where(eq(outreachReplies.id, replyId));
+      return Response.json(
+        { error: "Failed to send reply: email service unreachable" },
+        { status: 502 },
+      );
+    }
 
     if (sendResult.error) {
       logger.error("Resend error sending admin reply:", sendResult.error);

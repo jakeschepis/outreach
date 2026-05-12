@@ -19,7 +19,11 @@ export async function getBoss(): Promise<PgBoss> {
 
   if (_startPromise) return _startPromise;
 
-  _startPromise = (async () => {
+  // Self-clearing promise: if startup fails (e.g. transient DB blip at boot),
+  // null out _startPromise so the *next* call can attempt a fresh start.
+  // Without this, the singleton stays poisoned with a rejected promise and
+  // every subsequent getBoss() call fails forever until the process restarts.
+  const startPromise = (async () => {
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) {
       throw new Error("DATABASE_URL environment variable is not set");
@@ -44,6 +48,12 @@ export async function getBoss(): Promise<PgBoss> {
 
     return boss;
   })();
+
+  _startPromise = startPromise.catch((err) => {
+    // Reset so a later call can retry. Re-throw to propagate to this caller.
+    _startPromise = null;
+    throw err;
+  });
 
   return _startPromise;
 }
