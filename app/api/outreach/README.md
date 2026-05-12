@@ -31,6 +31,12 @@ Create a new campaign.
 }
 ```
 
+Only `name` is required. `from_name` and `from_email` are optional — if
+omitted, the server falls back to `DEFAULT_FROM_EMAIL` (env var) and the
+logged-in user's session name. The real per-send `From:` is taken from the
+`outreach_sender_accounts` row(s) linked to the campaign, not from this
+field.
+
 **Response:**
 ```json
 {

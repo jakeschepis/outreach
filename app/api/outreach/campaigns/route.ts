@@ -74,8 +74,11 @@ export async function GET(request: NextRequest) {
  * Create a new campaign.
  *
  * @body name - Campaign name (required)
- * @body from_name - Sender name (required)
- * @body from_email - Sender email (required)
+ * @body from_name - Sender name (optional, defaults to session user's name)
+ * @body from_email - Sender email (optional, defaults to DEFAULT_FROM_EMAIL env var).
+ *                    The real per-send `From:` is taken from the linked
+ *                    `outreach_sender_accounts` row, not this column — this is
+ *                    only a display/label on the campaign list.
  * @body reply_to - Reply-to email (optional)
  * @body status - Campaign status (default: draft)
  */
@@ -98,26 +101,53 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Invalid JSON in request body" }, { status: 400 });
     }
 
-    // 3. Validate required fields
-    const { name, from_name, from_email } = data;
+    // 3. Validate name (the only field the user actually fills in)
+    const { name } = data;
 
     if (!name || typeof name !== "string") {
       return Response.json({ error: "Campaign name is required" }, { status: 400 });
     }
 
-    if (!from_name || typeof from_name !== "string") {
-      return Response.json({ error: "Sender name (from_name) is required" }, { status: 400 });
-    }
-
-    if (!from_email || typeof from_email !== "string") {
-      return Response.json({ error: "Sender email (from_email) is required" }, { status: 400 });
-    }
-
-    // 4. Validate email format
+    // 4. Resolve from_name / from_email with sensible fallbacks.
+    //
+    // The campaign's `from_email` is a display/label only — the real `From:`
+    // for each send is pulled from the `outreach_sender_accounts` row linked
+    // to the campaign (see lib/outreach/sending/sender.ts). So we don't need
+    // the caller to provide a valid mailbox at create time; we just need a
+    // non-null value to satisfy the `from_email NOT NULL` constraint.
+    //
+    // Order of preference:
+    //   1. Explicit `from_email` in request body (validated)
+    //   2. `DEFAULT_FROM_EMAIL` env var
+    //   3. Session user email (only if it passes the regex)
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(from_email)) {
-      return Response.json({ error: "Invalid sender email format" }, { status: 400 });
+
+    let fromEmail: string | undefined;
+    if (typeof data.from_email === "string" && data.from_email.length > 0) {
+      if (!emailRegex.test(data.from_email)) {
+        return Response.json({ error: "Invalid sender email format" }, { status: 400 });
+      }
+      fromEmail = data.from_email;
+    } else if (process.env.DEFAULT_FROM_EMAIL && emailRegex.test(process.env.DEFAULT_FROM_EMAIL)) {
+      fromEmail = process.env.DEFAULT_FROM_EMAIL;
+    } else if (session.user.email && emailRegex.test(session.user.email)) {
+      fromEmail = session.user.email;
     }
+
+    if (!fromEmail) {
+      return Response.json(
+        {
+          error:
+            "No valid sender email available. Set DEFAULT_FROM_EMAIL in the environment or pass `from_email` in the request body.",
+        },
+        { status: 400 },
+      );
+    }
+
+    const fromName =
+      typeof data.from_name === "string" && data.from_name.length > 0
+        ? data.from_name
+        : session.user.name || "Campaign Owner";
 
     if (data.reply_to && !emailRegex.test(data.reply_to)) {
       return Response.json({ error: "Invalid reply-to email format" }, { status: 400 });
@@ -126,6 +156,8 @@ export async function POST(request: NextRequest) {
     // 5. Create campaign with owner_id
     const campaign = await createCampaign({
       ...data,
+      from_name: fromName,
+      from_email: fromEmail,
       owner_id: session.user.id,
     });
 

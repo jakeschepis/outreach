@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -24,7 +23,6 @@ export interface CreateCampaignDialogProps {
 
 export function CreateCampaignDialog({ open, onOpenChange }: CreateCampaignDialogProps) {
   const router = useRouter();
-  const { data: session } = useSession();
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -47,13 +45,15 @@ export function CreateCampaignDialog({ open, onOpenChange }: CreateCampaignDialo
     setError("");
 
     try {
+      // Only send the campaign name. `from_name` / `from_email` are resolved
+      // server-side (DEFAULT_FROM_EMAIL env var or session user) — the real
+      // per-send `From:` comes from the sender account linked to the campaign
+      // later via `outreach_campaign_senders`, not from this column.
       const res = await fetch("/api/outreach/campaigns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
-          from_name: session?.user?.name || "Campaign Owner",
-          from_email: session?.user?.email || "noreply@example.com",
         }),
       });
 
