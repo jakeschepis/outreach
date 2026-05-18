@@ -7,12 +7,12 @@
 # cross-platform lockfile incompatibility on Linux x86_64 vs macOS arm64.
 # ─────────────────────────────────────────────────────────────────────────────
 
-FROM oven/bun:1.3.13 AS deps
+FROM oven/bun:1.3.14 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install
 
-FROM oven/bun:1.3.13 AS builder
+FROM oven/bun:1.3.14 AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
