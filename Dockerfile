@@ -21,7 +21,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN bun run build
 
 # ── Runtime ──
-FROM node:22.22.2-bookworm-slim AS runtime
+FROM node:22.23.0-bookworm-slim AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production
